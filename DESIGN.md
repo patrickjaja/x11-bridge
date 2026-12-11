@@ -208,16 +208,19 @@ Accepted by `key-sequence` (and each `--key` of `hold-key`). Mirrors the JS
 ```
 spec     := token ("+" token)*
 token    := modifier | keyname
-modifier := ctrl | control | alt | shift | super | meta | cmd | command
+modifier := ctrl | control | lctrl | lcontrol | rctrl | rcontrol | alt | option
+           | shift | lshift | rshift | super | meta | cmd | command | win | windows
 keyname  := <CU key-name from table> | <single literal char>
 ```
 
 - Case-insensitive. The base key is the last non-modifier token.
-- **Modifier aliases:** `cmd`, `command`, `meta` all normalize to **`super`**;
-  `control` → `ctrl`.
+- **Modifier aliases:** `cmd`, `command`, `meta`, `win`, `windows` all normalize
+  to **`super`**; `option` → `alt`; `control`, `lctrl`, `lcontrol`, `rctrl`,
+  `rcontrol` → `ctrl`; `lshift`, `rshift` → `shift`. Left and right variants
+  press the one left-hand modifier.
 - **CU key-name table** (CU token → X11 keysym name), extracted verbatim from
   `_mapKey`: `enter`/`return`→`Return`, `backspace`→`BackSpace`,
-  `delete`→`Delete`, `escape`/`esc`→`Escape`, `tab`→`Tab`, `space`/` `→`space`,
+  `delete`/`del`→`Delete`, `escape`/`esc`→`Escape`, `tab`→`Tab`, `space`/` `→`space`,
   `up`/`down`/`left`/`right`→`Up`/`Down`/`Left`/`Right`,
   `home`/`end`→`Home`/`End`, `pageup`/`page_up`→`Prior`,
   `pagedown`/`page_down`→`Next`, `capslock`→`Caps_Lock`. Anything else (letters,
