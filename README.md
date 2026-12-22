@@ -96,7 +96,7 @@ A persistent cache lives in `./.pipeline-cache/`, so re-runs are fast.
 
 ## CLI overview
 
-One-shot subcommands (`abort-watch` excepted). Each prints a single JSON object/array on stdout; on
+One-shot subcommands (`abort-watch` and `hold-watch` excepted). Each prints a single JSON object/array on stdout; on
 failure it prints a message to stderr and exits 1 (clap parse errors exit 2).
 
 | Subcommand | Purpose |
@@ -115,6 +115,7 @@ failure it prints a message to stderr and exits 1 (clap parse errors exit 2).
 | `activate-window --window <id>` | Raise + focus a window |
 | `session-start` / `session-end` | No-ops on X11 (report `{"ok":true}`) |
 | `abort-watch` | Long-running: JSON line `{"event":"abort"}` per physical Escape press (XInput2 raw keys, XTEST input ignored) until stdin closes |
+| `hold-watch` | Long-running, for `kwin-portal-bridge quick-write` on KDE Wayland: holds of Right Ctrl, Right Shift and Right Alt, seen through XWayland. Listens only, never sends input. JSON lines both ways until stdin closes |
 
 ```sh
 x11-bridge screens

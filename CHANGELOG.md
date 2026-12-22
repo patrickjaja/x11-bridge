@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2026-12-22
+
+### Added
+
+- `hold-watch`: listen-only watcher for the hold keys of Claude Desktop's Quick
+  write on KDE Wayland, spawned by `kwin-portal-bridge quick-write`
+  ([DESIGN.md](DESIGN.md#hold-keys-hold-watch)).
+
 ## 2026-12-11
 
 ### Added

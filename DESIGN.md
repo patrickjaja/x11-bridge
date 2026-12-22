@@ -57,6 +57,7 @@ the kwin bridge emits them and how the JS reads them).
 | `session-start [--foreground]` | `{ok:true, session:"noop"}` | `execBridge` tolerates any/empty output |
 | `session-end` | `{ok:true, ended:true}` | same |
 | `abort-watch` | long-running, JSON lines (see [Escape abort](#escape-abort-abort-watch)) | `js/cu_esc_watch.js` |
+| `hold-watch` | long-running, JSON lines (see [Hold keys](#hold-keys-hold-watch)) | none: spawned by `kwin-portal-bridge quick-write` |
 
 Many action subcommands have their JSON body ignored by the JS (it only cares
 about exit code / stderr), but they still emit a structured object for parity
@@ -415,9 +416,45 @@ reachable and speaks XInput >= 2.1, otherwise the reason. `consumes` says
 whether arming takes Escape from applications: `false` (the XInput2 watcher is
 passive), `null` when unavailable.
 
+## Hold keys (`hold-watch`)
+
+The hold keys of Claude Desktop's Quick write on KDE Plasma Wayland. KWin
+forwards modifier keys to XWayland whatever has the focus (`kwinrc`
+`[Xwayland] XwaylandEavesdrops`), so XInput2 raw events show press and release
+of a bare Right Ctrl (key code 105), Right Shift (62) and Right Alt (108).
+Spawned by `kwin-portal-bridge quick-write`; nothing else uses it, and a real
+X11 session does not need it.
+
+```
+stdin   {"id":1,"op":"set-keys","talk":"right-control+right-shift","card":"right-option","dictate":"right-control"}
+        {"id":2,"op":"quit"}
+stdout  {"ev":"ready","proto":1,"mechanism":"xi2","xwayland":true}   or {"ev":"unavailable","reason":"..."} and exit 0
+        {"id":1,"ok":true,"result":{"bound":["dictate","talk","card"],"refused":{}}}
+        {"ev":"hold","key":"dictate","down":true}    {"ev":"stray"}    {"ev":"hold","key":"dictate","down":false}
+        {"ev":"error","msg":"..."}
+```
+
+- **Listen only.** A client that sends input to XWayland (XTEST) makes KWin open
+  its "Remote Control" dialog, and the key comes back as a real one. The X side
+  is the module `x`, which imports its requests one by one as functions
+  (`XIQueryVersion`, `XISelectEvents`, `QueryKeymap`) and never the
+  `ConnectionExt` traits that carry all others; the test
+  `x_side_is_listen_only` pins the import list.
+- `src/hold_watch/hold.rs` and `proto.rs` are unchanged copies of
+  wlroots-bridge's `src/quick_write/`: the hold delay (400 ms dictate, 250 ms
+  talk and card), the combination and the stray rule are the same on every
+  desktop. Raw events go on after another key was pressed, so `down:false` comes
+  with the real release.
+- Edges are stamped where they are read, and all waiting edges are handled
+  before the timer: a tap never becomes a hold because the process was busy.
+- While a key is down its state is compared with the server's once a second: a
+  release that was never reported (VT switch) still ends the hold.
+- Exits on stdin EOF, `quit` (0) and when the X server goes away (1). Nothing is
+  grabbed, so there is nothing to undo.
+
 ## Error contract
 
-- Success: one JSON value on stdout, exit 0 (`abort-watch` excepted, see above).
+- Success: one JSON value on stdout, exit 0 (`abort-watch` and `hold-watch` excepted, see above).
 - Failure: `anyhow` error chain printed to stderr (`{error:#}`), exit 1.
 - Stopped early (`type` by a signal or a keymap change, `key-sequence` /
   `hold-key` by a signal): the result JSON with `interrupted: true` on stdout

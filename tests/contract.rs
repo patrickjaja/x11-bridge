@@ -356,3 +356,13 @@ fn abort_watch_without_display_fails_to_arm() {
     assert_eq!(v["event"], "error");
     assert!(v["message"].is_string());
 }
+
+#[test]
+fn hold_watch_without_display_is_unavailable() {
+    let out = run(&["hold-watch"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    let v: Value = serde_json::from_str(text.trim()).unwrap();
+    assert_eq!(v["ev"], "unavailable", "{text}");
+    assert!(v["reason"].is_string());
+}

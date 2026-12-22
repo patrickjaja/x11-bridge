@@ -152,6 +152,10 @@ pub enum Command {
     /// Watch for the user's Escape (XInput2 raw keys, XTEST ignored) until
     /// stdin closes. JSON lines on stdout; see DESIGN.md.
     AbortWatch,
+    /// Watch Quick write's hold keys (XInput2 raw keys, listen only) for
+    /// `kwin-portal-bridge quick-write` on KDE Wayland, through XWayland.
+    /// JSON lines on stdin and stdout until stdin closes; see DESIGN.md.
+    HoldWatch,
     /// Begin a session lock. On X11 this is a no-op that reports success.
     SessionStart {
         #[arg(long, default_value_t = false)]

@@ -4,6 +4,7 @@ mod capture;
 mod cli;
 mod conn;
 mod doctor;
+mod hold_watch;
 mod input;
 mod mask;
 #[cfg(test)]
@@ -63,6 +64,8 @@ fn run() -> Result<ExitCode> {
         }
         // Long-running: the shared crate owns stdout, stdin and the exit code.
         Command::AbortWatch => return Ok(cu_abort_watch::run(abort::Xi2Backend::new())),
+        // Long-running too; owns stdin and stdout.
+        Command::HoldWatch => return Ok(hold_watch::run()),
         Command::AxEnable { holder_pid } => {
             print_json(&ax::enable(holder_pid)?)?;
         }
