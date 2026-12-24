@@ -3,12 +3,18 @@
 //!
 //! KWin forwards modifier keys to XWayland whatever has focus (`kwinrc`
 //! `[Xwayland] XwaylandEavesdrops`), so XInput2 raw events show the press and
-//! the release of a bare Right Ctrl, Right Shift or Right Alt. The caller is
+//! the release of a bare Ctrl, Shift or Alt, left and right. The caller is
 //! `kwin-portal-bridge quick-write`; a real X11 session does not use this.
 //!
 //! JSON lines ([`proto`]). stdin: `set-keys`, `quit`. stdout: `ready` (or
 //! `unavailable`), then `hold`, `stray`, `error` and the responses. Ends on
 //! stdin EOF, `quit`, or when the X server goes away.
+//!
+//! The caller can have a hold key of its own (a function key that KWin takes
+//! for it, which no X client sees). `{"op":"taken","on":true}`, sent while that
+//! key is down and never answered, stops every hold here and turns each press of
+//! another key into `{"ev":"other"}`, without saying which key, until `on` is
+//! false.
 //!
 //! LISTEN ONLY. A client that sends input to XWayland (XTEST) makes KWin open
 //! its "Remote control" dialog and comes back as a real key. The X side is
@@ -29,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use self::hold::{Combo, Do, HoldMachine, KeyEvent, RightKey, Roles, parse_combo};
+use self::hold::{Combo, Do, HoldKey, HoldMachine, KeyEvent, Roles, parse_combo};
 use self::proto::{Event, Request, Role};
 
 /// How often held keys are compared with the server's own key state.
@@ -148,9 +154,9 @@ struct Tracker {
     machine: HoldMachine,
     roles: Roles,
     /// The assigned hold keys.
-    keys: std::collections::BTreeSet<RightKey>,
+    keys: std::collections::BTreeSet<HoldKey>,
     /// Assigned hold keys that are down, in press order.
-    down: Vec<RightKey>,
+    down: Vec<HoldKey>,
     /// The keys whose release ends the current press.
     combo: Combo,
     /// Edges handled so far.
@@ -158,6 +164,8 @@ struct Tracker {
     /// Another hold key still joins the current press: no hold has started
     /// and no other key was pressed.
     open: bool,
+    /// The caller's own hold key is down.
+    taken: bool,
 }
 
 impl Tracker {
@@ -171,6 +179,7 @@ impl Tracker {
             combo: Combo::new(),
             open: false,
             edges: 0,
+            taken: false,
         }
     }
 
@@ -186,11 +195,38 @@ impl Tracker {
         self.machine.set_roles(roles)
     }
 
+    /// The caller's own hold key went down or up. Keys that are down by now
+    /// start nothing any more.
+    fn set_taken(&mut self, on: bool, now: Instant) -> Vec<Do> {
+        self.taken = on;
+        self.other(now, on && !self.down.is_empty())
+    }
+
+    /// An edge for the caller's own hold: is it another key?
+    fn is_other(&self, e: Edge) -> bool {
+        let known = |code| HoldKey::from_code(code).is_some_and(|k| self.down.contains(&k));
+        self.taken
+            && match e {
+                Edge::Down(code) => !known(code),
+                Edge::Button => true,
+                Edge::Up(_) => false,
+            }
+    }
+
     fn edge(&mut self, e: Edge, now: Instant) -> Vec<Do> {
         self.edges += 1;
         match e {
+            Edge::Down(code) if self.taken => {
+                // Only remembered: it must come up again before it can hold.
+                let key = HoldKey::from_code(code).filter(|k| self.keys.contains(k));
+                if let Some(key) = key.filter(|k| !self.down.contains(k)) {
+                    self.down.push(key);
+                }
+                self.open = false;
+                Vec::new()
+            }
             Edge::Down(code) => {
-                let key = RightKey::from_code(code).filter(|k| self.keys.contains(k));
+                let key = HoldKey::from_code(code).filter(|k| self.keys.contains(k));
                 let Some(key) = key else {
                     return self.other(now, !self.down.is_empty());
                 };
@@ -223,7 +259,7 @@ impl Tracker {
                 }
             }
             Edge::Up(code) => {
-                let Some(key) = RightKey::from_code(code).filter(|k| self.down.contains(k)) else {
+                let Some(key) = HoldKey::from_code(code).filter(|k| self.down.contains(k)) else {
                     return Vec::new();
                 };
                 self.down.retain(|k| *k != key);
@@ -353,8 +389,18 @@ fn read_stdin(tx: &Sender<Msg>) {
     }
 }
 
+/// The one request of this watcher that the shared protocol does not have.
+fn taken_request(line: &str) -> Option<bool> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    (v["op"] == "taken").then(|| v["on"] == true)
+}
+
 /// Handle one request line. `false`: `quit`.
 fn request(line: &str, t: &mut Tracker) -> std::io::Result<bool> {
+    if let Some(on) = taken_request(line) {
+        emit(t.set_taken(on, Instant::now()))?;
+        return Ok(true);
+    }
     let (id, req) = match proto::parse_request(line) {
         Ok(r) => r,
         Err((id, e)) => return say(&proto::response(&id, &Err(e))).map(|()| true),
@@ -459,6 +505,9 @@ fn serve() -> std::io::Result<ExitCode> {
             Ok(Msg::Edge(e, at)) => {
                 if t.down.is_empty() {
                     next_check = at + CHECK;
+                }
+                if t.is_other(e) {
+                    say(&json!({"ev": "other"}))?;
                 }
                 emit(t.edge(e, at))?;
             }
@@ -727,10 +776,78 @@ mod tests {
 
     #[test]
     fn refusals() {
-        let (roles, refused) = roles_from("right-control", "f9", "right-control");
+        let (roles, refused) = roles_from("right-control", "f99", "right-control");
         assert_eq!(roles.0.len(), 1);
         assert_eq!(refused[&Role::Talk], "the same key as dictate");
-        assert!(refused[&Role::Card].contains("f9"));
+        assert!(refused[&Role::Card].contains("f99"));
+    }
+
+    #[test]
+    fn left_keys_hold_and_are_not_their_right_twins() {
+        use Edge::{Down, Up};
+        const LCTRL: u8 = 37;
+        const LALT: u8 = 64;
+        let mut t = Tracker::new();
+        let (roles, refused) = roles_from("left-control+left-option", "off", "left-control");
+        assert!(refused.is_empty(), "{refused:?}");
+        t.set_roles(roles);
+        assert_eq!(
+            play(&mut t, &[(0, Down(LCTRL)), (1000, Up(LCTRL))]),
+            list(&[(400, "dictate true"), (1000, "dictate false")])
+        );
+        assert!(play(&mut t, &[(0, Down(RCTRL)), (1000, Up(RCTRL))]).is_empty());
+        assert_eq!(
+            play(
+                &mut t,
+                &[
+                    (0, Down(LCTRL)),
+                    (100, Down(LALT)),
+                    (900, Up(LCTRL)),
+                    (950, Up(LALT))
+                ]
+            ),
+            list(&[(350, "talk true"), (900, "talk false")])
+        );
+        // Ctrl+C, slowly.
+        let copy = [
+            (0, Down(LCTRL)),
+            (200, Down(C)),
+            (250, Up(C)),
+            (900, Up(LCTRL)),
+        ];
+        assert!(play(&mut t, &copy).is_empty());
+    }
+
+    /// While the caller's own key is down nothing starts here, and every other
+    /// key is told, but not which one.
+    #[test]
+    fn a_taken_key_keeps_the_others_from_holding() {
+        use Edge::{Button, Down, Up};
+        let mut t = tracker();
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(2);
+        let said = |out: Vec<Do>| out.iter().any(|d| matches!(d, Do::Emit(_)));
+        // Pressed before it: the pending hold is over.
+        t.edge(Down(RCTRL), t0);
+        assert!(!said(t.set_taken(true, t0)));
+        assert!(!said(t.tick(later)));
+        assert!(!t.is_other(Down(RCTRL)), "it was down already");
+        assert!(t.is_other(Down(RSHIFT)) && t.is_other(Down(C)) && t.is_other(Button));
+        assert!(!t.is_other(Up(C)));
+        assert!(!said(t.edge(Down(RSHIFT), later)));
+        assert!(!said(t.set_taken(false, later)));
+        assert!(!t.is_other(Down(C)));
+        // Still down from then: no hold until all of them were up.
+        assert!(!said(t.tick(later + Duration::from_secs(2))));
+        t.edge(Up(RCTRL), later);
+        t.edge(Up(RSHIFT), later);
+        assert_eq!(
+            play(&mut t, &[(0, Down(RCTRL)), (1000, Up(RCTRL))]),
+            list(&[(400, "dictate true"), (1000, "dictate false")])
+        );
+        assert_eq!(taken_request(r#"{"op":"taken","on":true}"#), Some(true));
+        assert_eq!(taken_request(r#"{"op":"taken"}"#), Some(false));
+        assert_eq!(taken_request(r#"{"op":"quit"}"#), None);
     }
 
     /// The module can only send the X requests it imports by name. Pinned

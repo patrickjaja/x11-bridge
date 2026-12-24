@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2026-12-23
+
+### Added
+
+- `hold-watch`: left Ctrl, Shift and Alt can be hold keys too, alone or as a
+  pair. New request `taken` for a caller with a hold key of its own (a function
+  key that KWin takes for it): while that key is down no hold starts here and
+  every other key is reported as `{"ev":"other"}`, without saying which one.
+
 ## 2026-12-22
 
 ### Added

@@ -421,16 +421,19 @@ passive), `null` when unavailable.
 The hold keys of Claude Desktop's Quick write on KDE Plasma Wayland. KWin
 forwards modifier keys to XWayland whatever has the focus (`kwinrc`
 `[Xwayland] XwaylandEavesdrops`), so XInput2 raw events show press and release
-of a bare Right Ctrl (key code 105), Right Shift (62) and Right Alt (108).
+of a bare Right Ctrl (key code 105), Right Shift (62), Right Alt (108), Left
+Ctrl (37), Left Shift (50) and Left Alt (64).
 Spawned by `kwin-portal-bridge quick-write`; nothing else uses it, and a real
 X11 session does not need it.
 
 ```
 stdin   {"id":1,"op":"set-keys","talk":"right-control+right-shift","card":"right-option","dictate":"right-control"}
         {"id":2,"op":"quit"}
+        {"op":"taken","on":true}                     no answer
 stdout  {"ev":"ready","proto":1,"mechanism":"xi2","xwayland":true}   or {"ev":"unavailable","reason":"..."} and exit 0
         {"id":1,"ok":true,"result":{"bound":["dictate","talk","card"],"refused":{}}}
         {"ev":"hold","key":"dictate","down":true}    {"ev":"stray"}    {"ev":"hold","key":"dictate","down":false}
+        {"ev":"other"}                               only while taken
         {"ev":"error","msg":"..."}
 ```
 
@@ -445,6 +448,14 @@ stdout  {"ev":"ready","proto":1,"mechanism":"xi2","xwayland":true}   or {"ev":"u
   talk and card), the combination and the stray rule are the same on every
   desktop. Raw events go on after another key was pressed, so `down:false` comes
   with the real release.
+- `taken`: the caller has a hold key of its own that no X client sees, because
+  KWin took it for a global shortcut. While it is down (`on: true`) a pending
+  hold here is dropped, none starts, and each press of another key or button is
+  one `other` line. It does not say which key it was. Keys that are still down
+  at `on: false` must come up before they can hold.
+- The names of function keys are accepted (the shared key table has them), but
+  KWin hides a key from X clients once somebody took it. The caller asks for
+  modifiers only.
 - Edges are stamped where they are read, and all waiting edges are handled
   before the timer: a tap never becomes a hold because the process was busy.
 - While a key is down its state is compared with the server's once a second: a

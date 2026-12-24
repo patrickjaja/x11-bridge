@@ -115,7 +115,7 @@ failure it prints a message to stderr and exits 1 (clap parse errors exit 2).
 | `activate-window --window <id>` | Raise + focus a window |
 | `session-start` / `session-end` | No-ops on X11 (report `{"ok":true}`) |
 | `abort-watch` | Long-running: JSON line `{"event":"abort"}` per physical Escape press (XInput2 raw keys, XTEST input ignored) until stdin closes |
-| `hold-watch` | Long-running, for `kwin-portal-bridge quick-write` on KDE Wayland: holds of Right Ctrl, Right Shift and Right Alt, seen through XWayland. Listens only, never sends input. JSON lines both ways until stdin closes |
+| `hold-watch` | Long-running, for `kwin-portal-bridge quick-write` on KDE Wayland: holds of Ctrl, Shift and Alt (left and right apart), seen through XWayland. Listens only, never sends input. JSON lines both ways until stdin closes |
 
 ```sh
 x11-bridge screens
